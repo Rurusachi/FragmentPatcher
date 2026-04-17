@@ -52,7 +52,7 @@ jobs:
         cd publish
         7z a -tzip ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
         cd ..
-        7z a -tzip ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
+        7z a -tzip ./FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
 
     - name: Create zip (linux, osx)
       if: matrix.config.os != 'win'
@@ -61,7 +61,7 @@ jobs:
         cd publish
         zip -r ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
         cd ..
-        zip -r ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
+        zip -r ./FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
 
     - name: Release
       uses: softprops/action-gh-release@v2
