@@ -51,9 +51,8 @@ jobs:
         7z a -tzip ./FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip LICENSE README.md
         cd publish
         7z a -tzip ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
-        cd ../patches
-        7z a -tzip ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
         cd ..
+        7z a -tzip ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
 
     - name: Create zip (linux, osx)
       if: matrix.config.os != 'win'
@@ -61,9 +60,8 @@ jobs:
         zip -r ./FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip LICENSE README.md 
         cd publish
         zip -r ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
-        cd ../patches
-        zip -r ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip ./
         cd ..
+        zip -r ../FragmentPatcher-${{github.event.release.tag_name}}-${{matrix.config.os}}-${{matrix.config.architecture}}.zip patches/*/patch.json patches/*/bin/*
 
     - name: Release
       uses: softprops/action-gh-release@v2
