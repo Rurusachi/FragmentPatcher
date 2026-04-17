@@ -102,7 +102,7 @@ partial class FragmentPatcher {
         }
 
 
-        ApplyPatch(outputPath, @"ShortcutPatch");
+        ApplyPatch(outputPath, @"patches\ShortcutPatch");
     }
 
     static private readonly Dictionary<string, Dictionary<string, ELFSymbol>> PatchSymbols = [];
