@@ -1,16 +1,67 @@
 ﻿using Ps2IsoTools.UDF;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
-record FragmentPatch(int address, byte[] bytes);
+record FragmentPatch(string name, int address, byte[] bytes);
 struct ELFSection {
     public uint name_offset;
+
+    public int address;
 
     public uint offset;
     public uint size;
 
     public string name;
 };
-class FragmentPatcher {
+
+struct ELFSymbol {
+    public uint   name_offset;
+    public int    address;
+    public uint   size;
+    public byte   info;
+    public byte   other;
+    public ushort shndx;
+
+    public string name;
+}
+
+
+
+struct PatchInfo {
+    public string Name { get; set; }
+    public string Type { get; set; }
+    public string TargetFile { get; set; }
+
+    // ELF/Call
+    public string Elf { get; set; }
+    public string Symbol { get; set; }
+
+    // Bytes
+    public int TargetAddress { get; set; }
+    public List<byte> Bytes { get; set; }
+
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(PatchInfo))]
+[JsonSerializable(typeof(PatchInfo[]))]
+partial class SourceGenerationContext : JsonSerializerContext { }
+partial class FragmentPatcher {
+
+    static readonly Dictionary<string, int> FileToOffset = new() {
+        {"DATA\\gcmnf.prg", 0x537600},
+        {"HACK_00.ELF"    , 0xFFF00}
+    };
+
+    [GeneratedRegex("0x[0-9a-fA-F]+")]
+    private static partial Regex NaiveHexRegex();
+
+    private static readonly JsonSerializerOptions sourceGenOptions = new() {
+        TypeInfoResolver = SourceGenerationContext.Default
+    };
+
     static void Main(string[] args) {
         string inputPath, outputPath, basePath = AppContext.BaseDirectory;
         if (args.Length == 0) {
@@ -51,12 +102,14 @@ class FragmentPatcher {
         }
 
 
-        ApplyShortcutPatch(outputPath);
+        ApplyPatch(outputPath, @"ShortcutPatch");
     }
 
-    static byte[] getPatchBytes(string path) {
+    static private readonly Dictionary<string, Dictionary<string, ELFSymbol>> PatchSymbols = [];
+    static (byte[] bytes, int address, Dictionary<string, ELFSymbol> symbols) ReadElf(string path) {
         byte[] patch_data;
         Dictionary<string, ELFSection> sections;
+        Dictionary<string, ELFSymbol> symbols = [];
         using (var fs = File.OpenRead(path)) {
             using (var patch_file = new BinaryReader(fs)) {
                 patch_file.BaseStream.Seek(0x20, SeekOrigin.Begin);
@@ -75,9 +128,12 @@ class FragmentPatcher {
 
                     patch_file.BaseStream.Seek(section_start, SeekOrigin.Begin);
                     section.name_offset = patch_file.ReadUInt32();
-                    patch_file.BaseStream.Seek(section_start + 16, SeekOrigin.Begin);
-                    section.offset = patch_file.ReadUInt32();
-                    section.size = patch_file.ReadUInt32();
+
+
+                    patch_file.BaseStream.Seek(section_start + 12, SeekOrigin.Begin);
+                    section.address = patch_file.ReadInt32();
+                    section.offset  = patch_file.ReadUInt32();
+                    section.size    = patch_file.ReadUInt32();
 
                     section_list.Add(section);
                 }
@@ -86,70 +142,137 @@ class FragmentPatcher {
                 patch_file.Read(name_bytes, 0, (int)section_list[e_shstrndx].size);
 
                 sections = section_list.Select(section => {
-                    int start = (int)section.name_offset;
-                    int end = start;
+                    int start, end;
+                    start = end = (int)section.name_offset;
                     while (name_bytes[end] != 0) end++;
                     section.name = Encoding.UTF8.GetString(name_bytes, start, end - start);
                     return section;
                 }).ToDictionary(section => section.name);
 
-                //foreach ((string name, ELFSection section) in sections) {
-                //    Console.WriteLine($"{section.name}: start:{section.offset}, size:{section.size}");
-                //}
 
-                ELFSection text = sections[".text"];
-                ELFSection rodata = sections[".rodata"];
+                {
+                    ELFSection text = sections[".text"];
+                    ELFSection rodata = sections[".rodata"];
+                    uint start = text.offset;
+                    uint end = rodata.offset + rodata.size;
+
+                    patch_data = new byte[end - start];
+                    patch_file.BaseStream.Seek(start, SeekOrigin.Begin);
+                    patch_file.Read(patch_data);
+                }
 
 
-                uint start = text.offset;
-                uint end = rodata.offset + rodata.size;
+                ELFSection symtab = sections[".symtab"];
+                ELFSection strtab = sections[".strtab"];
 
-                patch_data = new byte[end - start];
-                patch_file.BaseStream.Seek(start, SeekOrigin.Begin);
-                patch_file.Read(patch_data);
+                name_bytes = new byte[strtab.size];
+                patch_file.BaseStream.Seek(strtab.offset, SeekOrigin.Begin);
+                patch_file.Read(name_bytes, 0, (int)strtab.size);
+                patch_file.BaseStream.Seek(symtab.offset, SeekOrigin.Begin);
+
+                for (int i = 0; i < symtab.size / 16; i++) {
+                    ELFSymbol symbol = new() {
+                        name_offset = patch_file.ReadUInt32(),
+                        address = patch_file.ReadInt32(),
+                        size = patch_file.ReadUInt32(),
+                        info = patch_file.ReadByte(),
+                        other = patch_file.ReadByte(),
+                        shndx = patch_file.ReadUInt16()
+                    };
+
+                    if (symbol.name_offset > 0) {
+                        int start, end;
+                        start = end = (int)symbol.name_offset;
+                        while (name_bytes[end] != 0) end++;
+                        symbol.name = Encoding.UTF8.GetString(name_bytes, start, end - start);
+                    } else {
+                        continue;
+                    }
+                    symbols[symbol.name] = symbol;
+                }
+
             }
         }
         Console.WriteLine($"{path} patch size: {patch_data.Length}");
-        return patch_data;
+
+        return (patch_data, sections[".text"].address, symbols);
     }
 
-    static bool ApplyShortcutPatch(string isoPath) {
-        string basePath = AppContext.BaseDirectory;
-        string offlinePatchPath = Path.Combine(basePath, @"ShortcutPatch\offline.erl");
-        string onlinePatchPath  = Path.Combine(basePath, @"ShortcutPatch\online.erl");
-
-        if (!File.Exists(offlinePatchPath)) {
-            Console.WriteLine($"Couldn't find {offlinePatchPath}");
-            return false;
-        }
-        if (!File.Exists(onlinePatchPath)) {
-            Console.WriteLine($"Couldn't find {onlinePatchPath}");
+    static bool ApplyPatch(string isoPath, string patchPath) {
+        string patchJsonPath = Path.Combine(patchPath, @"patch.json");
+        if (!File.Exists(patchJsonPath)) {
+            Console.WriteLine($"Couldn't find {patchJsonPath}");
             return false;
         }
 
+        string jsonString = File.ReadAllText(patchJsonPath);
 
-        FragmentPatch offlineHook = new(0x005a7244 - 0x537600,
-                                        [0x2d, 0x20, 0x80, 0x02,
-                                         0x78, 0xB1, 0x1B, 0x0C]
-                                       );
+        jsonString = NaiveHexRegex().Replace(jsonString, match => {
+            string result = Convert.ToInt32(match.Value, 16).ToString();
+            //Console.WriteLine($"Converted \"{match.Value}\" to \"{result}\"");
+            return result;
+            });
 
-        FragmentPatch offlinePatch = new(0x006ec5e0 - 0x537600,
-                                         getPatchBytes(offlinePatchPath));
+        PatchInfo[]? patchInfos = JsonSerializer.Deserialize<PatchInfo[]>(jsonString, sourceGenOptions);
+        Dictionary<string, List<FragmentPatch>> fileToPatches = [];
+        if (patchInfos != null) {
+            FragmentPatch patch = new("", 0, []);
+            foreach (PatchInfo patchInfo in patchInfos) {
+                Console.WriteLine($"Parsing {patchInfo.Name}");
+                switch (patchInfo.Type) {
+                    case "elf":
+                        string elfPath = Path.Combine(patchPath, patchInfo.Elf);
+                        if (!File.Exists(elfPath)) {
+                            Console.WriteLine($"Couldn't find {elfPath}");
+                            return false;
+                        }
+                        var patchData = ReadElf(elfPath);
+                        PatchSymbols[patchInfo.Elf] = patchData.symbols;
 
-        FragmentPatch onlineHook = new(0x00230894 - 0xFFF00,
-                                       [0x2d, 0x20, 0x80, 0x02,
-                                        0x72, 0x21, 0x18, 0x0C,]
-                                      );
+                        patch = new(patchInfo.Name, patchData.address - FileToOffset[patchInfo.TargetFile],
+                                                         patchData.bytes);
+                        break;
 
-        FragmentPatch onlinePatch = new(0x006085c8 - 0xFFF00,
-                                        getPatchBytes(onlinePatchPath));
+                    case "bytes":
+                        patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile], patchInfo.Bytes.ToArray());
+                        break;
 
-        Dictionary<string, FragmentPatch[]> fileToPatches = new(){
-            { "DATA\\gcmnf.prg", [offlineHook, offlinePatch]},
-            { "HACK_00.ELF", [onlineHook, onlinePatch]},
-        };
+                    case "call":
+                        if (PatchSymbols.TryGetValue(patchInfo.Elf, out var symbols)) {
+                            if (symbols.TryGetValue(patchInfo.Symbol, out var symbol)) {
+                                int call_instruction = 0x0C000000 | (symbol.address / 4);
+                                patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile],
+                                            [
+                                                (byte)((call_instruction >>  0) & 0xFF),
+                                                (byte)((call_instruction >>  8) & 0xFF),
+                                                (byte)((call_instruction >> 16) & 0xFF),
+                                                (byte)((call_instruction >> 24) & 0xFF),
+                                            ]);
+                            }
+                        } else {
+                            Console.WriteLine($"Couldn't find symbol {patchInfo.Symbol} in {patchInfo.Elf}");
+                            return false;
+                        }
+                        break;
+
+                    default:
+                        Console.WriteLine($"Unknown patch type {patchInfo.Type}");
+                        return false;
+                }
+                if (fileToPatches.TryGetValue(patchInfo.TargetFile, out List<FragmentPatch>? patches)) {
+                    patches.Add(patch);
+                } else {
+                    fileToPatches[patchInfo.TargetFile] = [patch];
+                }
+            }
+        } else {
+            Console.WriteLine($"{patchJsonPath} is not a valid patch");
+            return false;
+        }
+
+
         using (var editor = new UdfEditor(isoPath)) {
-            foreach ((string file, FragmentPatch[] patches) in fileToPatches) {
+            foreach ((string file, List<FragmentPatch> patches) in fileToPatches) {
                 var fileId = editor.GetFileByName(file);
                 if (fileId is not null) {
                     using (BinaryWriter bw = new(editor.GetFileStream(fileId))) {
@@ -157,7 +280,7 @@ class FragmentPatcher {
                         foreach (FragmentPatch patch in patches) {
                             bw.Seek(patch.address, SeekOrigin.Begin);
                             bw.Write(patch.bytes);
-                            Console.WriteLine($"Applied patch to {file} at {patch.address}");
+                            Console.WriteLine($"Applied {patch.name} to {file} at {patch.address}");
                         }
                     }
                 } else {
@@ -169,8 +292,3 @@ class FragmentPatcher {
         return true;
     }
 }
-
-
-
-
-

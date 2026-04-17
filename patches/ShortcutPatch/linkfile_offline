@@ -1,0 +1,35 @@
+ccSys           = 0x0049ceec;
+cmndTarget      = 0x0049d44c;
+cmndTargetPrev  = 0x0049d450;
+font            = 0x0049cf84;
+playerData      = 0x0049d050;
+
+ccCheckTarget               = 0x005a3cd0;
+DispButton                  = 0x0017f940;
+ccFont_SetType              = 0x001574d0;
+ccFont_MakeNum              = 0x001575f0;
+ccSprite_MakePacketStr      = 0x00155920;
+ccGetSkillParam             = 0x001df8a0;
+ccGetItemParam              = 0x001df8d0;
+strcpy                      = 0x00131250;
+strcat                      = 0x00130e48;
+ccMenuWindow_SetType        = 0x0017dd50;
+ccSprite_SetPos             = 0x0055d110;
+ccSprite_SetAlpha           = 0x0054c890;
+ccSprite_SetColorFromPreset = 0x0054c8b0;
+ccSprite_SetColor           = 0x0054c8d0;
+
+PHDRS {
+  text PT_LOAD;
+}
+
+SECTIONS {
+	.text 0x006ec5e0: {
+		*(.text)
+		QUAD(0)
+		*(.data.*)
+		*(.rodata.*)
+	} :text
+
+	
+}
