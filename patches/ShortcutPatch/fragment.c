@@ -20,29 +20,21 @@ int displayButton(ccMenuCtrl* menuCtrl) {
         shortcut_offset = -1;
     }
 
-    if (shortcut_offset != -1) {
+
+    if (shortcut_offset != -1 && menuCtrl->current_menu == -1) {
         // Show shortcuts
         ulong tempFontColor0 = font->sprite.color0;
         ulong tempFontColor1 = font->sprite.color1;
         ulong tempWindowColor0 = menuCtrl->window0->sprite.color0;
         ulong tempWindowColor1 = menuCtrl->window0->sprite.color1;
-
+        
+        ccFont_SetType(font, 1);
         ccSprite_SetColorFromPreset(&font->sprite, 7);
-        // ccSprite_SetColor(&font->sprite, 0x0000000080802080);
         ccSprite_SetAlpha(&font->sprite, 0x80);
-        // font->sprite.color0 = (DAT_002fb4e0 & 0xff) | ((DAT_002fb4e0 & 0xff00) << 0x18);
-        // //font->sprite.color1 = (font->sprite.color1 & 0xffffffff00000000) | (DAT_002fb4e0 & 0xff0000) >> 0x10;
-        // //font->sprite.color1 = font->sprite.color1 | (ulong)menuCtrl->field58_0x3c << 0x20;
-        // font->sprite.color1 = ((DAT_002fb4e0 & 0xff0000) >> 0x10) | (((ulong)menuCtrl->field58_0x3c) << 0x20);
 
         ccMenuWindow_SetType(menuCtrl->window0, 1);
         ccSprite_SetColorFromPreset(&menuCtrl->window0->sprite, 7);
         ccSprite_SetAlpha(&menuCtrl->window0->sprite, 0x80);
-        // menuCtrl->window0->sprite.color0 = (ColorPreset7 & 0xff) | ((ColorPreset7 & 0xff00) << 0x18);
-        // //menuCtrl->window0->sprite.color1 = (menuCtrl->window0->sprite.color1 & 0xffffffff00000000) | (ColorPreset7 & 0xff0000) >> 0x10;
-        // //menuCtrl->window0->sprite.color1 = menuCtrl->window0->sprite.color1 | (ulong)menuCtrl->field54_0x38 << 0x20;
-        // menuCtrl->window0->sprite.color1 = ((ColorPreset7 & 0xff0000) >> 0x10) | (((ulong)menuCtrl->field54_0x38) << 0x20);
-
 
         for (int i = 0; i < 4; i++) {
             int curr_shortcut = shortcut_offset + i;
@@ -50,7 +42,6 @@ int displayButton(ccMenuCtrl* menuCtrl) {
             menuCtrl->window0->sprite.pos_y = pos_y * (i+1);
             DispButton(menuCtrl->window0, i);
 
-            ccFont_SetType(font, 1);
             font->sprite.pos_x = pos_x + 10;
             font->sprite.pos_y = pos_y * (i+1) - 5;
 
@@ -61,10 +52,6 @@ int displayButton(ccMenuCtrl* menuCtrl) {
                 ItemParam* itemParam = ccGetItemParam((playerData->shortcuts.categories[curr_shortcut] << 16) | playerData->shortcuts.ids[curr_shortcut]);
                 ccSprite_MakePacketStr(&font->sprite, itemParam->name, 0);
             } else if (playerData->shortcuts.types[curr_shortcut] == MESSAGE) {
-                // char prepared_string[100];
-                // strcpy(prepared_string, "Message: ");
-                // strcat(prepared_string, playerData->shortcuts.messages[curr_shortcut]);
-                // ccSprite_MakePacketStr(&font->sprite, prepared_string, 0);
 
                 ccSprite_MakePacketStr(&font->sprite, playerData->shortcuts.messages[curr_shortcut], 0);
             } else {
