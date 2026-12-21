@@ -1,0 +1,15 @@
+PHDRS {
+  text PT_LOAD;
+}
+
+SECTIONS {
+	.text 0x001da620: {
+		*(.text.entry)
+		*(.text)
+		QUAD(0)
+		*(.data*)
+		*(.rodata*)
+	} :text
+
+	
+}

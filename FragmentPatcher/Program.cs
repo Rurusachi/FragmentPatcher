@@ -1,4 +1,5 @@
 ﻿using Ps2IsoTools.UDF;
+using System.CommandLine;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -28,8 +29,13 @@ struct ELFSymbol {
 }
 
 
+struct PatchData {
+    public string Name { get; set; }
+    public string Description { get; set; }
 
-struct PatchInfo {
+    public List<PatchInstruction> Instructions { get; set; }
+}
+struct PatchInstruction {
     public string Name { get; set; }
     public string Type { get; set; }
     public string TargetFile { get; set; }
@@ -45,14 +51,16 @@ struct PatchInfo {
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
-[JsonSerializable(typeof(PatchInfo))]
-[JsonSerializable(typeof(PatchInfo[]))]
+[JsonSerializable(typeof(PatchData))]
+[JsonSerializable(typeof(PatchInstruction))]
+[JsonSerializable(typeof(PatchInstruction[]))]
 partial class SourceGenerationContext : JsonSerializerContext { }
 partial class FragmentPatcher {
 
     static readonly Dictionary<string, int> FileToOffset = new() {
         {"DATA\\gcmnf.prg", 0x537600},
-        {"HACK_00.ELF"    , 0xFFF00}
+        {"HACK_00.ELF"    , 0xFFF00},
+        {"HACK_01.ELF"    , 0xFFF00}
     };
 
     [GeneratedRegex("0x[0-9a-fA-F]+")]
@@ -63,46 +71,103 @@ partial class FragmentPatcher {
     };
 
     static void Main(string[] args) {
-        string inputPath, outputPath, basePath = AppContext.BaseDirectory;
-        if (args.Length == 0) {
-            inputPath  = Path.Combine(basePath, "dotHack fragment (EN).iso");
-            outputPath = Path.Combine(basePath, "dotHack fragment (EN) ShortcutPatch.iso");
-        } else if (args.Length == 1) {
-            inputPath  = args[0];
+        Argument<FileInfo> inputArgument = new("input") {
+            Description = "The iso file to patch",
+        };
+        inputArgument.AcceptExistingOnly();
 
-            string? inputDirectory = Path.GetDirectoryName(args[0]);
-            if (inputDirectory == null) {
-                Console.WriteLine("Null path?");
-                return;
+        Argument<FileInfo> outputArgument = new("output") {
+            Description = "Path to create the patched iso",
+        };
+        outputArgument.AcceptLegalFilePathsOnly();
+
+        Argument<List<string>> patchesArgument = new("patch") {
+            Description = "Patches to apply",
+        };
+
+
+        Dictionary<string, (PatchData data, string path)> patches = new(StringComparer.InvariantCultureIgnoreCase);
+        foreach (string patchFolder in Directory.EnumerateDirectories("patches")) {
+            string patchDataPath = Path.Combine(patchFolder, @"patch.json");
+            if (File.Exists(patchDataPath)) {
+                string jsonString = File.ReadAllText(patchDataPath);
+
+                jsonString = NaiveHexRegex().Replace(jsonString, match => {
+                    string result = Convert.ToInt32(match.Value, 16).ToString();
+                    return result;
+                });
+
+                PatchData? patchData = JsonSerializer.Deserialize<PatchData>(jsonString, sourceGenOptions);
+                if (patchData.HasValue) {
+                    patches[patchData.Value.Name] = (patchData.Value, patchFolder);
+                }
             }
-            outputPath = Path.Combine(inputDirectory, $"{Path.GetFileNameWithoutExtension(args[0])} ShortcutPatch.iso"); ;
-        } else {
-            inputPath  = args[0];
-            outputPath = args[1];
+        }
+        patchesArgument.AcceptOnlyFromAmong(StringComparer.InvariantCultureIgnoreCase, [.. patches.Keys]);
+
+        Command patchCommand = new("patch", "Apply patches") { inputArgument, outputArgument, patchesArgument };
+        patchCommand.SetAction(parseResult => {
+            List<string>? requested_patches = parseResult.GetValue(patchesArgument);
+            if (requested_patches.Count == 0) {
+                Console.WriteLine("Apply which patches?");
+                ListPatches(patches);
+                requested_patches.AddRange(Console.ReadLine()?.Split(" "));
+
+                if (requested_patches.Count == 0) {
+                    Console.WriteLine($"No patches selected");
+                    return 0;
+                }
+                var unknown_patches = requested_patches.Where(k => !patches.Keys.Contains(k)).ToArray();
+                if (unknown_patches.Length > 0) {
+                    Console.WriteLine($"Unknown patches:\n    {string.Join("\n    ", unknown_patches)}");
+                    return 1;
+                }
+            }
+            return PatchAction(
+                parseResult.GetValue(inputArgument),
+                parseResult.GetValue(outputArgument),
+                requested_patches.Select(x => patches[x]).ToList());
+            });
+
+        Command listCommand = new("list", "List available patches");
+        listCommand.SetAction(parseResult => ListPatches(patches));
+
+        RootCommand rootCommand = new();
+        rootCommand.Subcommands.Add(patchCommand);
+        rootCommand.Subcommands.Add(listCommand);
+
+        rootCommand.Parse(args).Invoke();
+    }
+
+    static void ListPatches(Dictionary<string, (PatchData data, string path)> patches) {
+        int longest = patches.Max(kv => kv.Key.Length);
+        var strings = patches.Select((kv) => $"    {kv.Key.PadRight(longest)} : {kv.Value.data.Description}");
+
+        Console.WriteLine($"Available patches:\n{string.Join("\n", strings)}");
+    }
+
+    static int PatchAction(FileInfo input, FileInfo output, List<(PatchData data, string path)> patches) {
+        if (!input.Exists) {
+            Console.WriteLine($"Couldn't find {input}");
+            return 1;
         }
 
-        if (!File.Exists(inputPath)) {
-            Console.WriteLine($"Couldn't find {inputPath}");
-            return;
-        }
-
-        if (File.Exists(outputPath)) {
-            File.Delete(outputPath);
+        if (output.Exists) {
+            output.Delete();
         }
         try {
-            File.Copy(inputPath, outputPath);
+            input.CopyTo(output.FullName);
         } catch (Exception e) {
             Console.WriteLine(e.Message);
-            return;
+            return 1;
         }
 
-        if (!File.Exists(outputPath)) {
-            Console.WriteLine($"Couldn't create {outputPath}");
-            return;
+        if (!output.Exists) {
+            Console.WriteLine($"Couldn't create {output}");
+            return 1;
         }
 
-
-        ApplyPatch(outputPath, @"patches\ShortcutPatch");
+        return ApplyPatches(output, patches) ? 0 : 1;
     }
 
     static private readonly Dictionary<string, Dictionary<string, ELFSymbol>> PatchSymbols = [];
@@ -152,9 +217,14 @@ partial class FragmentPatcher {
 
                 {
                     ELFSection text = sections[".text"];
-                    ELFSection rodata = sections[".rodata"];
                     uint start = text.offset;
-                    uint end = rodata.offset + rodata.size;
+                    uint end = start + text.size;
+
+                    if (sections.TryGetValue(".rodata", out ELFSection rodata)) {
+                        end = rodata.offset + rodata.size;
+                    } else if (sections.TryGetValue(".data", out ELFSection data)) {
+                        end = data.offset + data.size;
+                    }
 
                     patch_data = new byte[end - start];
                     patch_file.BaseStream.Seek(start, SeekOrigin.Begin);
@@ -198,85 +268,72 @@ partial class FragmentPatcher {
         return (patch_data, sections[".text"].address, symbols);
     }
 
-    static bool ApplyPatch(string isoPath, string patchPath) {
-        string patchJsonPath = Path.Combine(patchPath, @"patch.json");
-        if (!File.Exists(patchJsonPath)) {
-            Console.WriteLine($"Couldn't find {patchJsonPath}");
-            return false;
-        }
-
-        string jsonString = File.ReadAllText(patchJsonPath);
-
-        jsonString = NaiveHexRegex().Replace(jsonString, match => {
-            string result = Convert.ToInt32(match.Value, 16).ToString();
-            //Console.WriteLine($"Converted \"{match.Value}\" to \"{result}\"");
-            return result;
-            });
-
-        PatchInfo[]? patchInfos = JsonSerializer.Deserialize<PatchInfo[]>(jsonString, sourceGenOptions);
-        Dictionary<string, List<FragmentPatch>> fileToPatches = [];
-        if (patchInfos != null) {
-            FragmentPatch patch = new("", 0, []);
-            foreach (PatchInfo patchInfo in patchInfos) {
-                Console.WriteLine($"Parsing {patchInfo.Name}");
-                switch (patchInfo.Type) {
-                    case "elf":
-                        string elfPath = Path.Combine(patchPath, patchInfo.Elf);
-                        if (!File.Exists(elfPath)) {
-                            Console.WriteLine($"Couldn't find {elfPath}");
-                            return false;
-                        }
-                        var patchData = ReadElf(elfPath);
-                        PatchSymbols[patchInfo.Elf] = patchData.symbols;
-
-                        patch = new(patchInfo.Name, patchData.address - FileToOffset[patchInfo.TargetFile],
-                                                         patchData.bytes);
-                        break;
-
-                    case "bytes":
-                        patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile], patchInfo.Bytes.ToArray());
-                        break;
-
-                    case "call":
-                        if (PatchSymbols.TryGetValue(patchInfo.Elf, out var symbols)) {
-                            if (symbols.TryGetValue(patchInfo.Symbol, out var symbol)) {
-                                int call_instruction = 0x0C000000 | (symbol.address / 4);
-                                patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile],
-                                            [
-                                                (byte)((call_instruction >>  0) & 0xFF),
-                                                (byte)((call_instruction >>  8) & 0xFF),
-                                                (byte)((call_instruction >> 16) & 0xFF),
-                                                (byte)((call_instruction >> 24) & 0xFF),
-                                            ]);
-                            }
-                        } else {
-                            Console.WriteLine($"Couldn't find symbol {patchInfo.Symbol} in {patchInfo.Elf}");
-                            return false;
-                        }
-                        break;
-
-                    default:
-                        Console.WriteLine($"Unknown patch type {patchInfo.Type}");
+    static bool BuildPatch(PatchData patchData, string patchPath, Dictionary<string, List<FragmentPatch>> fileToPatches) {
+        FragmentPatch patch = new("", 0, []);
+        foreach (PatchInstruction patchInfo in patchData.Instructions) {
+            Console.WriteLine($"Parsing {patchInfo.Name}");
+            switch (patchInfo.Type) {
+                case "elf":
+                    string elfPath = Path.Combine(patchPath, patchInfo.Elf);
+                    if (!File.Exists(elfPath)) {
+                        Console.WriteLine($"Couldn't find {elfPath}");
                         return false;
-                }
-                if (fileToPatches.TryGetValue(patchInfo.TargetFile, out List<FragmentPatch>? patches)) {
-                    patches.Add(patch);
-                } else {
-                    fileToPatches[patchInfo.TargetFile] = [patch];
-                }
+                    }
+                    var elfPatch = ReadElf(elfPath);
+                    PatchSymbols[patchInfo.Elf] = elfPatch.symbols;
+
+                    patch = new(patchInfo.Name, elfPatch.address - FileToOffset[patchInfo.TargetFile],
+                                                     elfPatch.bytes);
+                    break;
+
+                case "bytes":
+                    patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile], patchInfo.Bytes.ToArray());
+                    break;
+
+                case "call":
+                    if (PatchSymbols.TryGetValue(patchInfo.Elf, out var symbols)) {
+                        if (symbols.TryGetValue(patchInfo.Symbol, out var symbol)) {
+                            int call_instruction = 0x0C000000 | (symbol.address / 4);
+                            patch = new(patchInfo.Name, patchInfo.TargetAddress - FileToOffset[patchInfo.TargetFile],
+                                        [
+                                            (byte)((call_instruction >>  0) & 0xFF),
+                                                    (byte)((call_instruction >>  8) & 0xFF),
+                                                    (byte)((call_instruction >> 16) & 0xFF),
+                                                    (byte)((call_instruction >> 24) & 0xFF),
+                                                ]);
+                        }
+                    } else {
+                        Console.WriteLine($"Couldn't find symbol {patchInfo.Symbol} in {patchInfo.Elf}");
+                        return false;
+                    }
+                    break;
+
+                default:
+                    Console.WriteLine($"Unknown patch type {patchInfo.Type}");
+                    return false;
             }
-        } else {
-            Console.WriteLine($"{patchJsonPath} is not a valid patch");
-            return false;
+            if (fileToPatches.TryGetValue(patchInfo.TargetFile, out List<FragmentPatch>? patches)) {
+                patches.Add(patch);
+            } else {
+                fileToPatches[patchInfo.TargetFile] = [patch];
+            }
+        }
+        return true;
+    }
+
+    static bool ApplyPatches(FileInfo iso, List<(PatchData data, string path)> patchDatas) {
+        Dictionary<string, List<FragmentPatch>> fileToPatches = [];
+
+        foreach ((PatchData data, string path) in patchDatas) {
+            if (!BuildPatch(data, path, fileToPatches)) return false;
         }
 
-
-        using (var editor = new UdfEditor(isoPath)) {
+        using (var editor = new UdfEditor(iso.FullName)) {
             foreach ((string file, List<FragmentPatch> patches) in fileToPatches) {
                 var fileId = editor.GetFileByName(file);
                 if (fileId is not null) {
                     using (BinaryWriter bw = new(editor.GetFileStream(fileId))) {
-        
+
                         foreach (FragmentPatch patch in patches) {
                             bw.Seek(patch.address, SeekOrigin.Begin);
                             bw.Write(patch.bytes);
@@ -287,7 +344,7 @@ partial class FragmentPatcher {
                     Console.WriteLine($"Failed to find {file} in target iso");
                 }
             }
-        
+
         }
         return true;
     }

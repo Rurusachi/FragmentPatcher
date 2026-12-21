@@ -1,0 +1,17 @@
+{
+    "Name": "ItemLevelFix",
+    "Patches": [
+        {
+            "Name": "ItemLevelOfflinePatch",
+            "Type": "elf",
+            "TargetFile": "HACK_01.ELF",
+            "Elf": "bin\\offline.elf"
+        },
+        {
+            "Name": "ItemLevelOnlinePatch",
+            "Type": "elf",
+            "TargetFile": "HACK_00.ELF",
+            "Elf": "bin\\online.elf"
+        }
+    ]
+}
