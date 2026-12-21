@@ -7,7 +7,7 @@ typedef struct ccCharParamElement ccCharParamElement, *PccCharParamElement;
 
 typedef struct ccBattleEffect ccBattleEffect, *PccBattleEffect;
 
-typedef enum ArmorType {
+typedef enum ArmorType : short {
     NONE=0,
     LIGHT=1,
     MEDIUM=2,
