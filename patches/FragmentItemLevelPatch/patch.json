@@ -1,6 +1,7 @@
 {
     "Name": "ItemLevelFix",
-    "Patches": [
+	"Description": "Fixes a bug with the english patch where equipping items above your level does not apply a penalty",
+    "Instructions": [
         {
             "Name": "ItemLevelOfflinePatch",
             "Type": "elf",

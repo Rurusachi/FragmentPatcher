@@ -1,45 +1,49 @@
-[
-	{
-		"Name": "ShortcutOfflinePatch",
-		"Type": "elf",
-		"TargetFile": "DATA\\gcmnf.prg",
-		"Elf": "bin\\offline.elf"
-	},
-	{
-		"Name": "ShortcutOfflineHookParam",
-		"Type": "bytes",
-		"TargetFile": "DATA\\gcmnf.prg",
-		"TargetAddress": 0x005a7244,
-		"Bytes": [0x2d, 0x20, 0x80, 0x02]
-	},
-	{
-		"Name": "ShortcutOfflineHookCall",
-		"Type": "call",
-		"TargetFile": "DATA\\gcmnf.prg",
-		"TargetAddress": 0x005a7248,
-		"Elf": "bin\\offline.elf",
-		"Symbol": "displayButton"
-	},
-	
-	{
-		"Name": "ShortcutOnlinePatch",
-		"Type": "elf",
-		"TargetFile": "HACK_00.ELF",
-		"Elf": "bin\\online.elf"
-	},
-	{
-		"Name": "ShortcutOnlineHookParam",
-		"Type": "bytes",
-		"TargetFile": "HACK_00.ELF",
-		"TargetAddress": 0x00230894,
-		"Bytes": [0x2d, 0x20, 0x80, 0x02]
-	},
-	{
-		"Name": "ShortcutOnlineHookCall",
-		"Type": "call",
-		"TargetFile": "HACK_00.ELF",
-		"TargetAddress": 0x00230898,
-		"Elf": "bin\\online.elf",
-		"Symbol": "displayButton"
-	}
-]
+{
+    "Name": "ShortcutDisplay",
+	"Description": "Displays registered shortcuts in-game when holding down a shoulder button",
+    "Instructions": [
+        {
+            "Name": "ShortcutOfflinePatch",
+            "Type": "elf",
+            "TargetFile": "DATA\\gcmnf.prg",
+            "Elf": "bin\\offline.elf"
+        },
+        {
+            "Name": "ShortcutOfflineHookParam",
+            "Type": "bytes",
+            "TargetFile": "DATA\\gcmnf.prg",
+            "TargetAddress": 0x005a7244,
+            "Bytes": [0x2d, 0x20, 0x80, 0x02]
+        },
+        {
+            "Name": "ShortcutOfflineHookCall",
+            "Type": "call",
+            "TargetFile": "DATA\\gcmnf.prg",
+            "TargetAddress": 0x005a7248,
+            "Elf": "bin\\offline.elf",
+            "Symbol": "displayButton"
+        },
+        
+        {
+            "Name": "ShortcutOnlinePatch",
+            "Type": "elf",
+            "TargetFile": "HACK_00.ELF",
+            "Elf": "bin\\online.elf"
+        },
+        {
+            "Name": "ShortcutOnlineHookParam",
+            "Type": "bytes",
+            "TargetFile": "HACK_00.ELF",
+            "TargetAddress": 0x00230894,
+            "Bytes": [0x2d, 0x20, 0x80, 0x02]
+        },
+        {
+            "Name": "ShortcutOnlineHookCall",
+            "Type": "call",
+            "TargetFile": "HACK_00.ELF",
+            "TargetAddress": 0x00230898,
+            "Elf": "bin\\online.elf",
+            "Symbol": "displayButton"
+        }
+    ]
+}
